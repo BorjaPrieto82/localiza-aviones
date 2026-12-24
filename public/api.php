@@ -11,6 +11,7 @@
  *   api.php?aircraft=EC-NIK               -> modelo, dueño y foto (adsbdb)
  *   api.php?hexroute=TOM3WN               -> ruta por callsign (hexdb, 2.ª fuente)
  *   api.php?hexairport=EGSH               -> aeropuerto por ICAO (hexdb)
+ *   api.php?trace=4082cc                  -> traza real (posiciones recorridas)
  */
 
 header('Access-Control-Allow-Origin: *');
@@ -19,6 +20,7 @@ header('Content-Type: application/json; charset=utf-8');
 $LIVE = 'https://api.adsb.lol/v2/';
 $DB = 'https://api.adsbdb.com/v0/';
 $HEX = 'https://hexdb.io/api/v1/';
+$TRACE = 'https://adsb.lol/data/traces/';
 $url = null;
 $ttl = 15; // posiciones en vivo: caché corta
 
@@ -50,6 +52,12 @@ if (isset($_GET['lat'], $_GET['lon'], $_GET['dist'])) {
 } elseif (isset($_GET['hexairport'])) {
     $ic = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $_GET['hexairport']));
     if ($ic !== '') { $url = $HEX . 'airport/icao/' . $ic; $ttl = 604800; }
+} elseif (isset($_GET['trace'])) {
+    $hx = strtolower(preg_replace('/[^a-f0-9]/', '', $_GET['trace']));
+    if (strlen($hx) >= 6) {
+        $url = $TRACE . substr($hx, -2) . '/trace_full_' . $hx . '.json';
+        $ttl = 30; // la traza crece con el vuelo: caché corta
+    }
 }
 
 if ($url === null) {
@@ -76,6 +84,8 @@ function pedir_upstream($url) {
             CURLOPT_TIMEOUT => 8,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_USERAGENT => 'localiza-aviones/1.0 (borja-prieto.com)',
+            // La traza de adsb.lol llega en gzip: que curl la descomprima.
+            CURLOPT_ENCODING => '',
         ));
         $out = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);

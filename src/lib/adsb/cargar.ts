@@ -3,6 +3,7 @@ import type { LatLon } from "./geo";
 import { parsearHexAeropuerto, parsearHexRuta } from "./hexdb";
 import { normalizarLista } from "./normalize";
 import { parsearAvion, parsearRuta } from "./ruta";
+import { parsearTraza, tramoActual } from "./traza";
 import {
   type PosAvion,
   type RutaElegida,
@@ -16,6 +17,7 @@ import {
   urlHexRuta,
   urlPunto,
   urlRuta,
+  urlTraza,
   urlVuelo,
 } from "./proxy";
 import type { Avion, DatosAvion, RutaVuelo } from "./types";
@@ -133,6 +135,23 @@ export async function cargarRutaFiable(opts: {
   }
 
   return elegirRuta(hexRuta, adsbdbRuta, opts.avion);
+}
+
+/**
+ * Recorrido ya realizado del vuelo en curso (traza real), como [lat, lon][].
+ * Vacío si no hay traza para ese hex.
+ */
+export async function cargarTraza(opts: {
+  hex: string;
+  base?: string;
+  fetchImpl?: FetchImpl;
+}): Promise<[number, number][]> {
+  if (!opts.hex.trim()) return [];
+  const base = opts.base ?? PROXY_URL;
+  const json = await pedirJson(urlTraza(base, opts.hex), {
+    fetchImpl: opts.fetchImpl,
+  });
+  return tramoActual(parsearTraza(json));
 }
 
 /** Modelo, dueño y foto del avión por matrícula o hex (null si no se conoce). */

@@ -5,6 +5,7 @@ import {
   urlHexRuta,
   urlPunto,
   urlRuta,
+  urlTraza,
   urlVuelo,
 } from "./proxy";
 
@@ -48,5 +49,11 @@ describe("urlHexRuta y urlHexAeropuerto", () => {
     expect(urlHexAeropuerto("api.php", "EGSH")).toBe(
       "api.php?hexairport=EGSH",
     );
+  });
+});
+
+describe("urlTraza", () => {
+  it("construye la query de la traza por hex", () => {
+    expect(urlTraza("api.php", "4082cc")).toBe("api.php?trace=4082cc");
   });
 });

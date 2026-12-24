@@ -46,12 +46,10 @@ export function FichaVuelo({
   avion,
   esFavorito,
   onFavorito,
-  onRuta,
 }: {
   avion: Avion;
   esFavorito: boolean;
   onFavorito: () => void;
-  onRuta?: (r: RutaElegida | null) => void;
 }) {
   const [elegida, setElegida] = useState<RutaElegida | null>(null);
   const [datos, setDatos] = useState<DatosAvion | null>(null);
@@ -81,7 +79,6 @@ export function FichaVuelo({
         if (!vivo) return;
         setElegida(r);
         setDatos(d);
-        onRuta?.(r);
       })
       .finally(() => vivo && setCargando(false));
     return () => {

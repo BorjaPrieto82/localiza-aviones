@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { buscarVuelo, cargarAviones, cargarRutaFiable } from "./cargar";
+import {
+  buscarVuelo,
+  cargarAviones,
+  cargarRutaFiable,
+  cargarTraza,
+} from "./cargar";
 
 const resp = (ac: unknown[]) => ({ ok: true, json: async () => ({ ac }) });
 
@@ -119,6 +124,44 @@ describe("cargarRutaFiable", () => {
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
     expect(r).toBeNull();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("cargarTraza", () => {
+  it("devuelve el recorrido del vuelo en curso tras el último hueco largo", async () => {
+    const trace = [
+      [0, 28.4, -16.2],
+      [600, 40, -9],
+      [1200, 52, 1],
+      [1200 + 6000, 52, 1],
+      [1200 + 6600, 48, -2],
+      [1200 + 7200, 40, -8],
+    ];
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ trace }),
+    });
+    const linea = await cargarTraza({
+      hex: "4082cc",
+      base: "api.php",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(linea).toEqual([
+      [52, 1],
+      [48, -2],
+      [40, -8],
+    ]);
+    expect(String(fetchImpl.mock.calls[0][0])).toContain("trace=4082cc");
+  });
+
+  it("devuelve [] sin hex", async () => {
+    const fetchImpl = vi.fn();
+    const linea = await cargarTraza({
+      hex: " ",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(linea).toEqual([]);
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

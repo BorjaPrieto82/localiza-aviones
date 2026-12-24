@@ -41,3 +41,8 @@ export function urlHexRuta(base: string, callsign: string): string {
 export function urlHexAeropuerto(base: string, icao: string): string {
   return `${base}?${new URLSearchParams({ hexairport: icao }).toString()}`;
 }
+
+/** URL del proxy para la traza real (posiciones ya recorridas) de un hex. */
+export function urlTraza(base: string, hex: string): string {
+  return `${base}?${new URLSearchParams({ trace: hex }).toString()}`;
+}
