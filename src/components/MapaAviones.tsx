@@ -6,15 +6,18 @@ import {
   Circle,
   MapContainer,
   Marker,
+  Polyline,
   Popup,
   TileLayer,
   useMap,
   useMapEvents,
 } from "react-leaflet";
+import { puntosGranCirculo } from "@/lib/adsb/geo";
 import { avanzarAvion } from "@/lib/adsb/mover";
 import type { Avion } from "@/lib/adsb/types";
 
 export type Punto = { lat: number; lon: number };
+export type Trayecto = { origen: Punto; destino: Punto };
 
 const DEFECTO: Punto = { lat: 43.3619, lon: -5.8494 }; // Oviedo
 
@@ -67,18 +70,30 @@ function AjustarVista({
   radioNm,
   aviones,
   destacadoId,
+  trayecto,
 }: {
   centro: Punto | null;
   radioNm: number;
   aviones: Avion[];
   destacadoId?: string;
+  trayecto?: Trayecto | null;
 }) {
   const map = useMap();
   useEffect(() => {
     const dest = destacadoId
       ? aviones.find((a) => a.id === destacadoId)
       : undefined;
-    if (dest) {
+    if (dest && trayecto) {
+      // Encuadra el avión y su ruta completa: así se ve el trayecto entero y
+      // la línea se proyecta correctamente (fitBounds reajusta la vista).
+      map.fitBounds(
+        L.latLngBounds([
+          [dest.lat, dest.lon],
+          [trayecto.origen.lat, trayecto.origen.lon],
+          [trayecto.destino.lat, trayecto.destino.lon],
+        ]).pad(0.12),
+      );
+    } else if (dest) {
       map.setView([dest.lat, dest.lon], 9);
     } else if (centro) {
       const bounds = L.latLng(centro.lat, centro.lon).toBounds(
@@ -97,8 +112,8 @@ function AjustarVista({
       }
     }, 100);
     return () => clearTimeout(t);
-    // Re-encuadra al cambiar centro/radio/destacado, no al refrescar aviones.
-  }, [centro, radioNm, destacadoId, map]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Re-encuadra al cambiar centro/radio/destacado/trayecto, no al refrescar.
+  }, [centro, radioNm, destacadoId, trayecto, map]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
 
@@ -117,6 +132,7 @@ export function MapaAviones({
   radioNm = 100,
   destacadoId,
   mostrarRadio = true,
+  trayecto = null,
   onPick,
   onElegirAvion,
 }: {
@@ -125,6 +141,7 @@ export function MapaAviones({
   radioNm?: number;
   destacadoId?: string;
   mostrarRadio?: boolean;
+  trayecto?: Trayecto | null;
   onPick?: (p: Punto) => void;
   onElegirAvion?: (a: Avion) => void;
 }) {
@@ -177,6 +194,21 @@ export function MapaAviones({
           </Marker>
         </>
       )}
+      {trayecto && (
+        <Polyline
+          positions={puntosGranCirculo(
+            { lat: trayecto.origen.lat, lon: trayecto.origen.lon },
+            { lat: trayecto.destino.lat, lon: trayecto.destino.lon },
+          )}
+          pathOptions={{
+            color: "#0284c7",
+            weight: 3,
+            opacity: 0.4,
+            dashArray: "2 8",
+            lineCap: "round",
+          }}
+        />
+      )}
       {posiciones.map((a) => {
         const destacado = a.id === destacadoId;
         const color = destacado ? "#f59e0b" : a.enTierra ? "#64748b" : "#0284c7";
@@ -196,6 +228,7 @@ export function MapaAviones({
         radioNm={radioNm}
         aviones={aviones}
         destacadoId={destacadoId}
+        trayecto={trayecto}
       />
     </MapContainer>
   );

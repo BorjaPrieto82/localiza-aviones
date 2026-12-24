@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FichaVuelo } from "@/components/FichaVuelo";
 import { ListaAviones } from "@/components/ListaAviones";
-import type { Punto } from "@/components/MapaAviones";
+import type { Punto, Trayecto } from "@/components/MapaAviones";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { buscarVuelo, cargarAviones, cargarPorHex } from "@/lib/adsb/cargar";
 import { destacadoPrimero } from "@/lib/adsb/orden";
@@ -56,6 +56,13 @@ export default function Home() {
   const [favEstado, setFavEstado] = useState<Estado>("cargando");
 
   const [destacadoId, setDestacadoId] = useState<string | undefined>();
+  const [trayecto, setTrayecto] = useState<Trayecto | null>(null);
+
+  // Al cambiar de avión seleccionado, ocultamos la línea hasta que la ficha
+  // cargue y confirme la ruta del nuevo.
+  useEffect(() => {
+    setTrayecto(null);
+  }, [destacadoId]);
 
   useEffect(() => {
     setFavoritos(leerFavoritos());
@@ -234,6 +241,23 @@ export default function Home() {
         avion={seleccionado}
         esFavorito={estaEnFav(seleccionado.id, favoritos)}
         onFavorito={() => alternar(seleccionado)}
+        onRuta={(r) => {
+          const o = r?.ruta.origen;
+          const d = r?.ruta.destino;
+          if (
+            o?.lat != null &&
+            o?.lon != null &&
+            d?.lat != null &&
+            d?.lon != null
+          ) {
+            setTrayecto({
+              origen: { lat: o.lat, lon: o.lon },
+              destino: { lat: d.lat, lon: d.lon },
+            });
+          } else {
+            setTrayecto(null);
+          }
+        }}
       />
     </div>
   );
@@ -386,6 +410,7 @@ export default function Home() {
             radioNm={distNm}
             destacadoId={destacadoId}
             mostrarRadio={modo === "cerca"}
+            trayecto={trayecto}
             onPick={modo === "cerca" ? setCentro : undefined}
             onElegirAvion={(a) => setDestacadoId(a.id)}
           />
@@ -556,6 +581,15 @@ export default function Home() {
             rel="noreferrer"
           >
             adsbdb
+          </a>{" "}
+          y{" "}
+          <a
+            href="https://hexdb.io"
+            className="underline decoration-dotted hover:text-sky-600"
+            target="_blank"
+            rel="noreferrer"
+          >
+            hexdb
           </a>
           . Solo aviones con transpondedor ADS-B y cobertura de la red; pueden
           faltar militares, privados o zonas sin receptores.

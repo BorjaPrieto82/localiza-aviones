@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { cargarAvion, cargarRuta } from "@/lib/adsb/cargar";
+import { cargarAvion, cargarRutaFiable } from "@/lib/adsb/cargar";
 import { calcularProgreso, formatoDuracion } from "@/lib/adsb/estimar";
-import type { Avion, DatosAvion, Progreso, RutaVuelo } from "@/lib/adsb/types";
+import type { RutaElegida } from "@/lib/adsb/rutaFiable";
+import type { Avion, DatosAvion, Progreso } from "@/lib/adsb/types";
 
 function Dato({ etiqueta, valor }: { etiqueta: string; valor: string }) {
   return (
@@ -45,36 +46,53 @@ export function FichaVuelo({
   avion,
   esFavorito,
   onFavorito,
+  onRuta,
 }: {
   avion: Avion;
   esFavorito: boolean;
   onFavorito: () => void;
+  onRuta?: (r: RutaElegida | null) => void;
 }) {
-  const [ruta, setRuta] = useState<RutaVuelo | null>(null);
+  const [elegida, setElegida] = useState<RutaElegida | null>(null);
   const [datos, setDatos] = useState<DatosAvion | null>(null);
   const [cargando, setCargando] = useState(true);
 
   useEffect(() => {
     let vivo = true;
-    setRuta(null);
+    setElegida(null);
     setDatos(null);
     setCargando(true);
     const idAvion = avion.matricula ?? avion.id;
     Promise.all([
-      avion.callsign ? cargarRuta({ callsign: avion.callsign }) : null,
+      avion.callsign
+        ? cargarRutaFiable({
+            callsign: avion.callsign,
+            avion: {
+              lat: avion.lat,
+              lon: avion.lon,
+              rumbo: avion.rumbo,
+              enTierra: avion.enTierra,
+            },
+          })
+        : null,
       cargarAvion({ id: idAvion }),
     ])
       .then(([r, d]) => {
         if (!vivo) return;
-        setRuta(r);
+        setElegida(r);
         setDatos(d);
+        onRuta?.(r);
       })
       .finally(() => vivo && setCargando(false));
     return () => {
       vivo = false;
     };
+    // Recargamos al cambiar de avión; no al deslizarse su posición.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [avion.id, avion.callsign, avion.matricula]);
 
+  const ruta = elegida?.ruta ?? null;
+  const confirmada = elegida?.confirmada ?? false;
   const progreso: Progreso | null =
     ruta &&
     calcularProgreso(
@@ -84,9 +102,11 @@ export function FichaVuelo({
       avion.velocidadKt,
     );
 
+  const codOrigen = ruta?.origen?.iata ?? ruta?.origen?.icao ?? null;
+  const codDestino = ruta?.destino?.iata ?? ruta?.destino?.icao ?? null;
   const compania = ruta?.compania ?? datos?.propietario ?? null;
   const modelo = avion.modelo ?? datos?.modelo ?? null;
-  const tieneRuta = ruta?.origen?.iata && ruta?.destino?.iata;
+  const tieneRuta = codOrigen && codDestino;
 
   return (
     <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-sky-500/30 dark:bg-slate-900 dark:ring-sky-400/20">
@@ -125,7 +145,7 @@ export function FichaVuelo({
         <div className="mt-4">
           <div className="flex items-center justify-between gap-2">
             <Aeropuerto
-              codigo={ruta!.origen!.iata!}
+              codigo={codOrigen!}
               ciudad={ruta!.origen!.ciudad}
               alineacion="left"
             />
@@ -146,7 +166,7 @@ export function FichaVuelo({
               </div>
             </div>
             <Aeropuerto
-              codigo={ruta!.destino!.iata!}
+              codigo={codDestino!}
               ciudad={ruta!.destino!.ciudad}
               alineacion="right"
             />
@@ -159,12 +179,17 @@ export function FichaVuelo({
               </span>
             </div>
           )}
+          {!confirmada && (
+            <p className="mt-2 text-center text-[11px] text-amber-600 dark:text-amber-400">
+              Ruta sin confirmar: puede no corresponder al vuelo de hoy.
+            </p>
+          )}
         </div>
       )}
 
       {!tieneRuta && !cargando && (
         <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-400 dark:bg-slate-800/60">
-          No hay ruta (salida/destino) publicada para este vuelo.
+          No hay ruta (salida/destino) fiable para este vuelo ahora mismo.
         </p>
       )}
 

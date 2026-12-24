@@ -31,3 +31,13 @@ export function urlRuta(base: string, callsign: string): string {
 export function urlAvion(base: string, id: string): string {
   return `${base}?${new URLSearchParams({ aircraft: id }).toString()}`;
 }
+
+/** URL del proxy para la ruta de un callsign en hexdb (segunda fuente). */
+export function urlHexRuta(base: string, callsign: string): string {
+  return `${base}?${new URLSearchParams({ hexroute: callsign }).toString()}`;
+}
+
+/** URL del proxy para los datos de un aeropuerto por ICAO en hexdb. */
+export function urlHexAeropuerto(base: string, icao: string): string {
+  return `${base}?${new URLSearchParams({ hexairport: icao }).toString()}`;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buscarVuelo, cargarAviones } from "./cargar";
+import { buscarVuelo, cargarAviones, cargarRutaFiable } from "./cargar";
 
 const resp = (ac: unknown[]) => ({ ok: true, json: async () => ({ ac }) });
 
@@ -57,6 +57,68 @@ describe("buscarVuelo", () => {
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
     expect(lista).toEqual([]);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("cargarRutaFiable", () => {
+  const json = (obj: unknown) => ({ ok: true, json: async () => obj });
+  const porUrl = (mapa: Record<string, unknown>) =>
+    vi.fn(async (url: unknown) => {
+      const u = String(url);
+      for (const [k, v] of Object.entries(mapa)) {
+        if (u.includes(k)) return json(v);
+      }
+      return { ok: false, json: async () => ({}) };
+    });
+
+  it("prefiere la ruta de hexdb coherente con el rumbo frente a una adsbdb errónea", async () => {
+    const fetchImpl = porUrl({
+      "hexroute=": { flight: "TOM3WN", route: "EGSH-GCTS" },
+      "hexairport=EGSH": {
+        iata: "NWI",
+        icao: "EGSH",
+        airport: "Norwich International Airport",
+        latitude: 52.68,
+        longitude: 1.28,
+      },
+      "hexairport=GCTS": {
+        iata: "TFS",
+        icao: "GCTS",
+        airport: "Tenerife South Airport",
+        latitude: 28.05,
+        longitude: -16.57,
+      },
+      "?route=": {
+        response: {
+          flightroute: {
+            airline: { name: "TUI Airways" },
+            origin: { icao_code: "EGCC", iata_code: "MAN", latitude: 53.35, longitude: -2.27 },
+            destination: { icao_code: "LERS", iata_code: "REU", latitude: 41.15, longitude: 1.17 },
+          },
+        },
+      },
+    });
+    const r = await cargarRutaFiable({
+      callsign: "TOM3WN",
+      avion: { lat: 43, lon: -7.5, rumbo: 203, enTierra: false },
+      base: "api.php",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(r?.ruta.origen?.icao).toBe("EGSH");
+    expect(r?.ruta.destino?.icao).toBe("GCTS");
+    expect(r?.confirmada).toBe(true);
+    expect(r?.ruta.compania).toBe("TUI Airways");
+  });
+
+  it("devuelve null sin callsign", async () => {
+    const fetchImpl = vi.fn();
+    const r = await cargarRutaFiable({
+      callsign: "  ",
+      avion: { lat: 0, lon: 0, rumbo: null, enTierra: false },
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(r).toBeNull();
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

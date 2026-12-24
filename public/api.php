@@ -9,6 +9,8 @@
  *   api.php?hex=3c0ca7                    -> buscar por hex ICAO
  *   api.php?route=RYR89G8                 -> compañía + salida/destino (adsbdb)
  *   api.php?aircraft=EC-NIK               -> modelo, dueño y foto (adsbdb)
+ *   api.php?hexroute=TOM3WN               -> ruta por callsign (hexdb, 2.ª fuente)
+ *   api.php?hexairport=EGSH               -> aeropuerto por ICAO (hexdb)
  */
 
 header('Access-Control-Allow-Origin: *');
@@ -16,6 +18,7 @@ header('Content-Type: application/json; charset=utf-8');
 
 $LIVE = 'https://api.adsb.lol/v2/';
 $DB = 'https://api.adsbdb.com/v0/';
+$HEX = 'https://hexdb.io/api/v1/';
 $url = null;
 $ttl = 15; // posiciones en vivo: caché corta
 
@@ -41,6 +44,12 @@ if (isset($_GET['lat'], $_GET['lon'], $_GET['dist'])) {
 } elseif (isset($_GET['aircraft'])) {
     $ac = strtoupper(preg_replace('/[^A-Za-z0-9\-]/', '', $_GET['aircraft']));
     if ($ac !== '') { $url = $DB . 'aircraft/' . $ac; $ttl = 21600; }
+} elseif (isset($_GET['hexroute'])) {
+    $cs = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $_GET['hexroute']));
+    if ($cs !== '') { $url = $HEX . 'route/icao/' . $cs; $ttl = 21600; }
+} elseif (isset($_GET['hexairport'])) {
+    $ic = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $_GET['hexairport']));
+    if ($ic !== '') { $url = $HEX . 'airport/icao/' . $ic; $ttl = 604800; }
 }
 
 if ($url === null) {
