@@ -1,19 +1,23 @@
 <?php
 /**
- * Proxy para adsb.lol (que no envía CORS) con caché corta en disco.
+ * Proxy para adsb.lol (posiciones en vivo) y adsbdb.com (ruta y datos del
+ * avión), que no envían CORS a cualquier origen. Con caché en disco.
  * Rutas admitidas:
  *   api.php?lat=43.36&lon=-5.84&dist=50   -> aviones alrededor de un punto (NM)
  *   api.php?callsign=RYR89G8              -> buscar por callsign
  *   api.php?reg=EC-NIK                    -> buscar por matrícula
  *   api.php?hex=3c0ca7                    -> buscar por hex ICAO
+ *   api.php?route=RYR89G8                 -> compañía + salida/destino (adsbdb)
+ *   api.php?aircraft=EC-NIK               -> modelo, dueño y foto (adsbdb)
  */
 
 header('Access-Control-Allow-Origin: *');
 header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: public, max-age=15');
 
-$BASE = 'https://api.adsb.lol/v2/';
+$LIVE = 'https://api.adsb.lol/v2/';
+$DB = 'https://api.adsbdb.com/v0/';
 $url = null;
+$ttl = 15; // posiciones en vivo: caché corta
 
 if (isset($_GET['lat'], $_GET['lon'], $_GET['dist'])) {
     $lat = round((float) $_GET['lat'], 5);
@@ -21,16 +25,22 @@ if (isset($_GET['lat'], $_GET['lon'], $_GET['dist'])) {
     $dist = (int) $_GET['dist'];
     if ($dist < 1) { $dist = 1; }
     if ($dist > 250) { $dist = 250; }
-    $url = $BASE . 'lat/' . $lat . '/lon/' . $lon . '/dist/' . $dist;
+    $url = $LIVE . 'lat/' . $lat . '/lon/' . $lon . '/dist/' . $dist;
 } elseif (isset($_GET['callsign'])) {
     $cs = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $_GET['callsign']));
-    if ($cs !== '') { $url = $BASE . 'callsign/' . $cs; }
+    if ($cs !== '') { $url = $LIVE . 'callsign/' . $cs; }
 } elseif (isset($_GET['reg'])) {
     $reg = strtoupper(preg_replace('/[^A-Za-z0-9\-]/', '', $_GET['reg']));
-    if ($reg !== '') { $url = $BASE . 'registration/' . $reg; }
+    if ($reg !== '') { $url = $LIVE . 'registration/' . $reg; }
 } elseif (isset($_GET['hex'])) {
     $hex = strtolower(preg_replace('/[^A-Fa-f0-9]/', '', $_GET['hex']));
-    if ($hex !== '') { $url = $BASE . 'hex/' . $hex; }
+    if ($hex !== '') { $url = $LIVE . 'hex/' . $hex; }
+} elseif (isset($_GET['route'])) {
+    $cs = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $_GET['route']));
+    if ($cs !== '') { $url = $DB . 'callsign/' . $cs; $ttl = 21600; }
+} elseif (isset($_GET['aircraft'])) {
+    $ac = strtoupper(preg_replace('/[^A-Za-z0-9\-]/', '', $_GET['aircraft']));
+    if ($ac !== '') { $url = $DB . 'aircraft/' . $ac; $ttl = 21600; }
 }
 
 if ($url === null) {
@@ -39,10 +49,12 @@ if ($url === null) {
     exit;
 }
 
-// Caché en disco ~15 s por URL: así varias visitas o refrescos seguidos no
-// gastan una petición cada uno (el límite de adsb.lol es por IP del servidor).
+header('Cache-Control: public, max-age=' . $ttl);
+
+// Caché en disco por URL: evita gastar peticiones en refrescos o visitas
+// seguidas (el límite de adsb.lol es por IP del servidor).
 $cacheFile = sys_get_temp_dir() . '/adsb_' . md5($url) . '.json';
-if (is_file($cacheFile) && (time() - filemtime($cacheFile) < 15)) {
+if (is_file($cacheFile) && (time() - filemtime($cacheFile) < $ttl)) {
     echo file_get_contents($cacheFile);
     exit;
 }
@@ -59,12 +71,16 @@ function pedir_upstream($url) {
         $out = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
-        if ($out !== false && $code >= 200 && $code < 300) { return $out; }
+        // adsbdb usa 404 con cuerpo JSON para "no encontrado": vale igual.
+        if ($out !== false && (($code >= 200 && $code < 300) || $code == 404)) {
+            return $out;
+        }
         return false;
     }
     $ctx = stream_context_create(array('http' => array(
         'method' => 'GET',
         'timeout' => 8,
+        'ignore_errors' => true,
         'header' => "User-Agent: localiza-aviones/1.0 (borja-prieto.com)\r\n",
     )));
     return @file_get_contents($url, false, $ctx);
@@ -73,7 +89,6 @@ function pedir_upstream($url) {
 $resp = pedir_upstream($url);
 
 if ($resp === false) {
-    // Si el servicio falla, sirve la última caché aunque esté algo vieja.
     if (is_file($cacheFile)) {
         echo file_get_contents($cacheFile);
         exit;

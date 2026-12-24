@@ -1,8 +1,16 @@
-import { pedir } from "./cliente";
+import { pedir, pedirJson } from "./cliente";
 import type { LatLon } from "./geo";
 import { normalizarLista } from "./normalize";
-import { PROXY_URL, type TipoVuelo, urlPunto, urlVuelo } from "./proxy";
-import type { Avion } from "./types";
+import { parsearAvion, parsearRuta } from "./ruta";
+import {
+  PROXY_URL,
+  type TipoVuelo,
+  urlAvion,
+  urlPunto,
+  urlRuta,
+  urlVuelo,
+} from "./proxy";
+import type { Avion, DatosAvion, RutaVuelo } from "./types";
 
 type FetchImpl = typeof fetch;
 
@@ -47,4 +55,46 @@ export async function buscarVuelo(opts: {
     if (lista.length > 0) return lista;
   }
   return [];
+}
+
+/** Datos en vivo de un avión por su hex ICAO (lista vacía si no está en el aire). */
+export async function cargarPorHex(opts: {
+  hex: string;
+  base?: string;
+  fetchImpl?: FetchImpl;
+}): Promise<Avion[]> {
+  if (!opts.hex.trim()) return [];
+  const base = opts.base ?? PROXY_URL;
+  const ac = await pedir(urlVuelo(base, "hex", opts.hex), {
+    fetchImpl: opts.fetchImpl,
+  });
+  return normalizarLista(ac, null);
+}
+
+/** Compañía y ruta origen→destino de un callsign (null si no se conoce). */
+export async function cargarRuta(opts: {
+  callsign: string;
+  base?: string;
+  fetchImpl?: FetchImpl;
+}): Promise<RutaVuelo | null> {
+  if (!opts.callsign.trim()) return null;
+  const base = opts.base ?? PROXY_URL;
+  const json = await pedirJson(urlRuta(base, opts.callsign), {
+    fetchImpl: opts.fetchImpl,
+  });
+  return parsearRuta(json);
+}
+
+/** Modelo, dueño y foto del avión por matrícula o hex (null si no se conoce). */
+export async function cargarAvion(opts: {
+  id: string;
+  base?: string;
+  fetchImpl?: FetchImpl;
+}): Promise<DatosAvion | null> {
+  if (!opts.id.trim()) return null;
+  const base = opts.base ?? PROXY_URL;
+  const json = await pedirJson(urlAvion(base, opts.id), {
+    fetchImpl: opts.fetchImpl,
+  });
+  return parsearAvion(json);
 }

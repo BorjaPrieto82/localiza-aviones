@@ -1,12 +1,19 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FichaVuelo } from "@/components/FichaVuelo";
 import { ListaAviones } from "@/components/ListaAviones";
 import type { Punto } from "@/components/MapaAviones";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { buscarVuelo, cargarAviones } from "@/lib/adsb/cargar";
-import type { Avion } from "@/lib/adsb/types";
+import { buscarVuelo, cargarAviones, cargarPorHex } from "@/lib/adsb/cargar";
+import {
+  alternarFavorito,
+  esFavorito as estaEnFav,
+  guardarFavoritos,
+  leerFavoritos,
+} from "@/lib/adsb/favoritos";
+import type { Avion, Fav } from "@/lib/adsb/types";
 
 const MapaAviones = dynamic(
   () => import("@/components/MapaAviones").then((m) => m.MapaAviones),
@@ -20,7 +27,7 @@ const MapaAviones = dynamic(
   },
 );
 
-type Modo = "cerca" | "vuelo";
+type Modo = "cerca" | "vuelo" | "favoritos";
 type Estado = "cargando" | "error" | "ok";
 
 const DEFECTO: Punto = { lat: 43.3619, lon: -5.8494 }; // Oviedo
@@ -41,7 +48,16 @@ export default function Home() {
   const [buscando, setBuscando] = useState(false);
   const [resultado, setResultado] = useState<Avion[] | null>(null);
 
+  // --- Favoritos (persisten en localStorage) ---
+  const [favoritos, setFavoritos] = useState<Fav[]>([]);
+  const [favLive, setFavLive] = useState<Record<string, Avion>>({});
+  const [favEstado, setFavEstado] = useState<Estado>("cargando");
+
   const [destacadoId, setDestacadoId] = useState<string | undefined>();
+
+  useEffect(() => {
+    setFavoritos(leerFavoritos());
+  }, []);
 
   const refrescar = useCallback(() => {
     let cancelado = false;
@@ -84,6 +100,33 @@ export default function Home() {
     }
   }, [modo]);
 
+  // Carga de favoritos en vivo (por hex) al abrir la pestaña.
+  const cargarFav = useCallback(() => {
+    let cancelado = false;
+    setFavEstado("cargando");
+    Promise.all(
+      favoritos.map((f) =>
+        cargarPorHex({ hex: f.hex })
+          .then((l) => [f.hex, l[0] ?? null] as const)
+          .catch(() => [f.hex, null] as const),
+      ),
+    ).then((pares) => {
+      if (cancelado) return;
+      const vivos: Record<string, Avion> = {};
+      for (const [hex, a] of pares) if (a) vivos[hex] = a;
+      setFavLive(vivos);
+      setFavEstado("ok");
+    });
+    return () => {
+      cancelado = true;
+    };
+  }, [favoritos]);
+
+  useEffect(() => {
+    if (modo !== "favoritos") return;
+    return cargarFav();
+  }, [modo, cargarFav]);
+
   async function lanzarBusqueda(e: React.FormEvent) {
     e.preventDefault();
     if (!texto.trim()) return;
@@ -93,16 +136,38 @@ export default function Home() {
     try {
       const lista = await buscarVuelo({ valor: texto });
       setResultado(lista);
-      if (lista.length > 0) {
-        setAviones(lista);
-        setDestacadoId(lista[0].id);
-      }
+      if (lista.length > 0) setDestacadoId(lista[0].id);
     } catch {
       setResultado([]);
     } finally {
       setBuscando(false);
     }
   }
+
+  function alternar(a: Avion) {
+    const fav: Fav = {
+      hex: a.id,
+      callsign: a.callsign,
+      matricula: a.matricula,
+    };
+    setFavoritos((prev) => {
+      const siguiente = alternarFavorito(fav, prev);
+      guardarFavoritos(siguiente);
+      return siguiente;
+    });
+  }
+
+  // Lista mostrada en el mapa y de la que sale la ficha, según el modo.
+  const listaActiva: Avion[] = useMemo(() => {
+    if (modo === "cerca") return aviones;
+    if (modo === "vuelo") return resultado ?? [];
+    return Object.values(favLive);
+  }, [modo, aviones, resultado, favLive]);
+
+  const seleccionado = useMemo(
+    () => listaActiva.find((a) => a.id === destacadoId) ?? null,
+    [listaActiva, destacadoId],
+  );
 
   const pill = (activo: boolean) =>
     `rounded-full px-4 py-1.5 text-sm font-semibold transition ${
@@ -113,6 +178,16 @@ export default function Home() {
 
   const selectCls =
     "rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-700 shadow-sm outline-none focus:ring-2 focus:ring-sky-500 dark:border-white/15 dark:bg-slate-800 dark:text-slate-100";
+
+  const ficha = seleccionado && (
+    <div className="mt-4">
+      <FichaVuelo
+        avion={seleccionado}
+        esFavorito={estaEnFav(seleccionado.id, favoritos)}
+        onFavorito={() => alternar(seleccionado)}
+      />
+    </div>
+  );
 
   return (
     <div className="min-h-full pb-24">
@@ -134,7 +209,7 @@ export default function Home() {
               <ThemeToggle />
             </div>
           </div>
-          <div className="mt-4 inline-flex gap-1 rounded-full bg-white/15 p-1 backdrop-blur">
+          <div className="mt-4 inline-flex flex-wrap gap-1 rounded-full bg-white/15 p-1 backdrop-blur">
             <button
               type="button"
               className={pill(modo === "cerca")}
@@ -149,13 +224,20 @@ export default function Home() {
             >
               🔎 Buscar vuelo
             </button>
+            <button
+              type="button"
+              className={pill(modo === "favoritos")}
+              onClick={() => setModo("favoritos")}
+            >
+              ★ Favoritos{favoritos.length > 0 ? ` (${favoritos.length})` : ""}
+            </button>
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-2xl px-4">
         <section className="-mt-5 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5 dark:bg-slate-900 dark:ring-white/10">
-          {modo === "cerca" ? (
+          {modo === "cerca" && (
             <>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -215,7 +297,8 @@ export default function Home() {
                 alrededor, ordenados por cercanía.
               </p>
             </>
-          ) : (
+          )}
+          {modo === "vuelo" && (
             <>
               <form onSubmit={lanzarBusqueda} className="flex gap-2">
                 <input
@@ -238,11 +321,18 @@ export default function Home() {
               </p>
             </>
           )}
+          {modo === "favoritos" && (
+            <p className="text-xs text-slate-400">
+              Tus vuelos guardados. Siguen aquí aunque cierres el navegador,
+              hasta que quites la estrella. Al abrir esta pestaña se comprueba
+              cuáles están en el aire ahora.
+            </p>
+          )}
         </section>
 
         <div className="relative mt-4 h-72 overflow-hidden rounded-2xl shadow-sm ring-1 ring-black/5 dark:ring-white/10">
           <MapaAviones
-            aviones={aviones}
+            aviones={listaActiva}
             centro={modo === "cerca" ? centro : null}
             radioNm={distNm}
             destacadoId={destacadoId}
@@ -251,7 +341,9 @@ export default function Home() {
           />
         </div>
 
-        {modo === "cerca" ? (
+        {ficha}
+
+        {modo === "cerca" && (
           <>
             {estado === "cargando" && (
               <p className="py-10 text-center text-sm text-slate-400">
@@ -284,7 +376,9 @@ export default function Home() {
               </div>
             )}
           </>
-        ) : (
+        )}
+
+        {modo === "vuelo" && (
           <>
             {buscando && (
               <p className="py-10 text-center text-sm text-slate-400">
@@ -309,6 +403,91 @@ export default function Home() {
           </>
         )}
 
+        {modo === "favoritos" && (
+          <div className="mt-4">
+            {favoritos.length === 0 && (
+              <p className="py-10 text-center text-sm text-slate-400">
+                Aún no tienes favoritos. Abre un vuelo y pulsa la estrella ☆
+                para guardarlo aquí.
+              </p>
+            )}
+            {favoritos.length > 0 && (
+              <ul className="space-y-2">
+                {favoritos.map((f) => {
+                  const vivo = favLive[f.hex];
+                  const activo = f.hex === destacadoId;
+                  return (
+                    <li
+                      key={f.hex}
+                      className={`flex items-center gap-3 rounded-xl border p-3 transition ${
+                        activo
+                          ? "border-sky-400 bg-sky-50 dark:border-sky-500/40 dark:bg-sky-500/10"
+                          : "border-black/5 bg-white dark:border-white/10 dark:bg-slate-900"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        disabled={!vivo}
+                        onClick={() => vivo && setDestacadoId(f.hex)}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-default"
+                      >
+                        <span
+                          className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg text-lg ${
+                            vivo
+                              ? "bg-sky-100 dark:bg-sky-500/15"
+                              : "bg-slate-100 dark:bg-slate-800"
+                          }`}
+                        >
+                          ✈️
+                        </span>
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-semibold text-slate-700 dark:text-slate-200">
+                            {f.callsign || f.matricula || f.hex}
+                          </div>
+                          <div className="truncate text-xs text-slate-400">
+                            {vivo
+                              ? vivo.enTierra
+                                ? "En tierra ahora"
+                                : `En vuelo · ${
+                                    vivo.altitudFt != null
+                                      ? `${vivo.altitudFt.toLocaleString("es-ES")} ft`
+                                      : "—"
+                                  }`
+                              : favEstado === "cargando"
+                                ? "Comprobando…"
+                                : "No está en el aire ahora"}
+                          </div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          alternar({
+                            id: f.hex,
+                            callsign: f.callsign,
+                            matricula: f.matricula,
+                            modelo: null,
+                            lat: 0,
+                            lon: 0,
+                            altitudFt: null,
+                            enTierra: false,
+                            velocidadKt: null,
+                            rumbo: null,
+                          })
+                        }
+                        title="Quitar de favoritos"
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-100 text-lg text-amber-500 transition active:scale-90 dark:bg-amber-400/15"
+                      >
+                        ★
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+
         <footer className="mt-8 text-center text-xs text-slate-400">
           Datos ADS-B de{" "}
           <a
@@ -318,6 +497,15 @@ export default function Home() {
             rel="noreferrer"
           >
             adsb.lol
+          </a>{" "}
+          · compañía y ruta de{" "}
+          <a
+            href="https://www.adsbdb.com"
+            className="underline decoration-dotted hover:text-sky-600"
+            target="_blank"
+            rel="noreferrer"
+          >
+            adsbdb
           </a>
           . Solo aviones con transpondedor ADS-B y cobertura de la red; pueden
           faltar militares, privados o zonas sin receptores.

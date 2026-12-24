@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { urlPunto, urlVuelo } from "./proxy";
+import { urlAvion, urlPunto, urlRuta, urlVuelo } from "./proxy";
 
 describe("urlPunto", () => {
   it("construye la query con lat, lon y dist", () => {
@@ -25,5 +25,12 @@ describe("urlVuelo", () => {
     expect(urlVuelo("api.php", "reg", "EC-NIK")).toBe(
       "api.php?reg=EC-NIK",
     );
+  });
+});
+
+describe("urlRuta y urlAvion", () => {
+  it("construyen las queries de ruta y avión", () => {
+    expect(urlRuta("api.php", "RYR89G8")).toBe("api.php?route=RYR89G8");
+    expect(urlAvion("api.php", "EC-NIK")).toBe("api.php?aircraft=EC-NIK");
   });
 });

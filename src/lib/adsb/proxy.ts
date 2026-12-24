@@ -21,3 +21,13 @@ export function urlVuelo(base: string, tipo: TipoVuelo, valor: string): string {
   const p = new URLSearchParams({ [tipo]: valor });
   return `${base}?${p.toString()}`;
 }
+
+/** URL del proxy para la ruta (compañía + salida/destino) de un callsign. */
+export function urlRuta(base: string, callsign: string): string {
+  return `${base}?${new URLSearchParams({ route: callsign }).toString()}`;
+}
+
+/** URL del proxy para los datos del avión (modelo, dueño, foto). */
+export function urlAvion(base: string, id: string): string {
+  return `${base}?${new URLSearchParams({ aircraft: id }).toString()}`;
+}

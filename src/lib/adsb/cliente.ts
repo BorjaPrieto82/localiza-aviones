@@ -21,3 +21,26 @@ export async function pedir(
     clearTimeout(temporizador);
   }
 }
+
+/** Pide una URL del proxy y devuelve el JSON crudo (o null si falla). */
+export async function pedirJson(
+  url: string,
+  opts?: { fetchImpl?: typeof fetch; timeoutMs?: number },
+): Promise<unknown> {
+  const fetchImpl = opts?.fetchImpl ?? fetch;
+  const timeoutMs = opts?.timeoutMs ?? 12000;
+  const control = new AbortController();
+  const temporizador = setTimeout(() => control.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(url, {
+      headers: { Accept: "application/json" },
+      signal: control.signal,
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(temporizador);
+  }
+}
