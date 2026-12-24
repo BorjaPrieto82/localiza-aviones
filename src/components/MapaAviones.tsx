@@ -1,7 +1,7 @@
 "use client";
 
 import L from "leaflet";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   Circle,
   MapContainer,
@@ -11,6 +11,7 @@ import {
   useMap,
   useMapEvents,
 } from "react-leaflet";
+import { avanzarAvion } from "@/lib/adsb/mover";
 import type { Avion } from "@/lib/adsb/types";
 
 export type Punto = { lat: number; lon: number };
@@ -34,6 +35,24 @@ function iconoAvion(rumbo: number | null, color: string, destacado: boolean) {
     iconAnchor: [size / 2, size / 2],
     popupAnchor: [0, -size / 2],
   });
+}
+
+// Cache de iconos por rumbo/color/destacado: así durante la animación se
+// reutiliza la misma instancia (solo cambia la posición, no el icono) y el
+// marcador no parpadea.
+const cacheIconos = new Map<string, L.DivIcon>();
+function iconoAvionMemo(
+  rumbo: number | null,
+  color: string,
+  destacado: boolean,
+): L.DivIcon {
+  const clave = `${rumbo}|${color}|${destacado}`;
+  let ic = cacheIconos.get(clave);
+  if (!ic) {
+    ic = iconoAvion(rumbo, color, destacado);
+    cacheIconos.set(clave, ic);
+  }
+  return ic;
 }
 
 const iconoCentro = L.divIcon({
@@ -113,6 +132,31 @@ export function MapaAviones({
   mostrarRadio?: boolean;
   onPick?: (p: Punto) => void;
 }) {
+  // Posiciones animadas: parten de los datos reales y se deslizan por estima
+  // (rumbo + velocidad) entre refrescos. Cada vez que llegan datos reales
+  // nuevos, se corrigen a la posición verdadera.
+  const [posiciones, setPosiciones] = useState<Avion[]>(aviones);
+  useEffect(() => {
+    setPosiciones(aviones);
+  }, [aviones]);
+
+  useEffect(() => {
+    let activo = true;
+    let ultimo = performance.now();
+    let raf = requestAnimationFrame(function paso(ahora) {
+      const dt = (ahora - ultimo) / 1000;
+      if (dt >= 0.2) {
+        ultimo = ahora;
+        setPosiciones((prev) => prev.map((a) => avanzarAvion(a, dt)));
+      }
+      if (activo) raf = requestAnimationFrame(paso);
+    });
+    return () => {
+      activo = false;
+      cancelAnimationFrame(raf);
+    };
+  }, []);
+
   return (
     <MapContainer
       center={[centro?.lat ?? DEFECTO.lat, centro?.lon ?? DEFECTO.lon]}
@@ -137,14 +181,14 @@ export function MapaAviones({
           </Marker>
         </>
       )}
-      {aviones.map((a) => {
+      {posiciones.map((a) => {
         const destacado = a.id === destacadoId;
         const color = destacado ? "#f59e0b" : a.enTierra ? "#64748b" : "#0284c7";
         return (
           <Marker
             key={a.id}
             position={[a.lat, a.lon]}
-            icon={iconoAvion(a.rumbo, color, destacado)}
+            icon={iconoAvionMemo(a.rumbo, color, destacado)}
             zIndexOffset={destacado ? 1000 : 0}
           >
             <Popup>
