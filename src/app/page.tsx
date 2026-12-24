@@ -7,6 +7,7 @@ import { ListaAviones } from "@/components/ListaAviones";
 import type { Punto } from "@/components/MapaAviones";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { buscarVuelo, cargarAviones, cargarPorHex } from "@/lib/adsb/cargar";
+import { destacadoPrimero } from "@/lib/adsb/orden";
 import {
   alternarFavorito,
   esFavorito as estaEnFav,
@@ -338,6 +339,7 @@ export default function Home() {
             destacadoId={destacadoId}
             mostrarRadio={modo === "cerca"}
             onPick={modo === "cerca" ? setCentro : undefined}
+            onElegirAvion={(a) => setDestacadoId(a.id)}
           />
         </div>
 
@@ -369,7 +371,7 @@ export default function Home() {
                   {aviones.length === 1 ? "avión" : "aviones"}
                 </p>
                 <ListaAviones
-                  aviones={aviones}
+                  aviones={destacadoPrimero(aviones, destacadoId)}
                   destacadoId={destacadoId}
                   onElegir={(a) => setDestacadoId(a.id)}
                 />
@@ -394,7 +396,7 @@ export default function Home() {
             {!buscando && resultado && resultado.length > 0 && (
               <div className="mt-4">
                 <ListaAviones
-                  aviones={resultado}
+                  aviones={destacadoPrimero(resultado, destacadoId)}
                   destacadoId={destacadoId}
                   onElegir={(a) => setDestacadoId(a.id)}
                 />

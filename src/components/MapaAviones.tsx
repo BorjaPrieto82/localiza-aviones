@@ -62,12 +62,6 @@ const iconoCentro = L.divIcon({
   iconAnchor: [8, 8],
 });
 
-function fmtAlt(a: Avion): string {
-  if (a.enTierra) return "En tierra";
-  if (a.altitudFt === null) return "Altitud —";
-  return `${a.altitudFt.toLocaleString("es-ES")} ft`;
-}
-
 function AjustarVista({
   centro,
   radioNm,
@@ -124,6 +118,7 @@ export function MapaAviones({
   destacadoId,
   mostrarRadio = true,
   onPick,
+  onElegirAvion,
 }: {
   aviones: Avion[];
   centro?: Punto | null;
@@ -131,6 +126,7 @@ export function MapaAviones({
   destacadoId?: string;
   mostrarRadio?: boolean;
   onPick?: (p: Punto) => void;
+  onElegirAvion?: (a: Avion) => void;
 }) {
   // Posiciones animadas: parten de los datos reales y se deslizan por estima
   // (rumbo + velocidad) entre refrescos. Cada vez que llegan datos reales
@@ -190,22 +186,8 @@ export function MapaAviones({
             position={[a.lat, a.lon]}
             icon={iconoAvionMemo(a.rumbo, color, destacado)}
             zIndexOffset={destacado ? 1000 : 0}
-          >
-            <Popup>
-              <strong>{a.callsign}</strong>
-              {a.modelo ? ` · ${a.modelo}` : ""}
-              <br />
-              {fmtAlt(a)}
-              {a.velocidadKt !== null ? ` · ${a.velocidadKt} kt` : ""}
-              {a.rumbo !== null ? ` · rumbo ${a.rumbo}°` : ""}
-              {a.matricula ? (
-                <>
-                  <br />
-                  {a.matricula}
-                </>
-              ) : null}
-            </Popup>
-          </Marker>
+            eventHandlers={{ click: () => onElegirAvion?.(a) }}
+          />
         );
       })}
       <ClicMapa onPick={onPick} />
