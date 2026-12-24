@@ -42,12 +42,13 @@ export default function Home() {
   const [distNm, setDistNm] = useState(100);
   const [aviones, setAviones] = useState<Avion[]>([]);
   const [estado, setEstado] = useState<Estado>("cargando");
-  const [auto, setAuto] = useState(false);
+  const [auto, setAuto] = useState(true);
 
   // --- Modo "buscar vuelo" ---
   const [texto, setTexto] = useState("");
   const [buscando, setBuscando] = useState(false);
   const [resultado, setResultado] = useState<Avion[] | null>(null);
+  const [ultimaBusqueda, setUltimaBusqueda] = useState("");
 
   // --- Favoritos (persisten en localStorage) ---
   const [favoritos, setFavoritos] = useState<Fav[]>([]);
@@ -62,7 +63,9 @@ export default function Home() {
 
   const refrescar = useCallback(() => {
     let cancelado = false;
-    setEstado("cargando");
+    // Solo mostramos "cargando"/"error" si aún no hay datos; en los refrescos
+    // siguientes mantenemos la lista en pantalla (sin parpadeo).
+    setEstado((e) => (e === "ok" ? "ok" : "cargando"));
     cargarAviones({ centro, distNm })
       .then((d) => {
         if (!cancelado) {
@@ -70,7 +73,7 @@ export default function Home() {
           setEstado("ok");
         }
       })
-      .catch(() => !cancelado && setEstado("error"));
+      .catch(() => !cancelado && setEstado((e) => (e === "ok" ? "ok" : "error")));
     return () => {
       cancelado = true;
     };
@@ -81,15 +84,6 @@ export default function Home() {
     const cancelar = refrescar();
     return cancelar;
   }, [modo, refrescar]);
-
-  // Auto-refresco suave (cada 30 s) para no agotar el límite diario.
-  const refRefrescar = useRef(refrescar);
-  refRefrescar.current = refrescar;
-  useEffect(() => {
-    if (modo !== "cerca" || !auto) return;
-    const id = setInterval(() => refRefrescar.current(), 30000);
-    return () => clearInterval(id);
-  }, [modo, auto]);
 
   useEffect(() => {
     if (modo === "cerca" && "geolocation" in navigator) {
@@ -104,7 +98,7 @@ export default function Home() {
   // Carga de favoritos en vivo (por hex) al abrir la pestaña.
   const cargarFav = useCallback(() => {
     let cancelado = false;
-    setFavEstado("cargando");
+    setFavEstado((e) => (e === "ok" ? "ok" : "cargando"));
     Promise.all(
       favoritos.map((f) =>
         cargarPorHex({ hex: f.hex })
@@ -128,9 +122,63 @@ export default function Home() {
     return cargarFav();
   }, [modo, cargarFav]);
 
+  // Repite la última búsqueda para refrescar los datos del vuelo seguido.
+  const rebuscar = useCallback(() => {
+    if (!ultimaBusqueda) return;
+    buscarVuelo({ valor: ultimaBusqueda })
+      .then((lista) => {
+        if (lista.length > 0) setResultado(lista);
+      })
+      .catch(() => {});
+  }, [ultimaBusqueda]);
+
+  // Refresco del modo activo: corrige la posición real y actualiza velocidad,
+  // altitud, rumbo, etc. El deslizamiento del mapa suaviza entre refrescos.
+  const refModo = useRef<() => void>(() => {});
+  useEffect(() => {
+    refModo.current = () => {
+      if (modo === "cerca") refrescar();
+      else if (modo === "vuelo") rebuscar();
+      else cargarFav();
+    };
+  }, [modo, refrescar, rebuscar, cargarFav]);
+
+  // Cada 15 s mientras la pestaña esté visible (en pausa si no, para cuidar el
+  // límite diario de peticiones de adsb.lol).
+  useEffect(() => {
+    if (!auto) return;
+    let id: ReturnType<typeof setInterval> | null = null;
+    const parar = () => {
+      if (id !== null) {
+        clearInterval(id);
+        id = null;
+      }
+    };
+    const arrancar = () => {
+      if (id === null && document.visibilityState === "visible") {
+        id = setInterval(() => refModo.current(), 15000);
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        refModo.current();
+        arrancar();
+      } else {
+        parar();
+      }
+    };
+    arrancar();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      parar();
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [auto]);
+
   async function lanzarBusqueda(e: React.FormEvent) {
     e.preventDefault();
     if (!texto.trim()) return;
+    setUltimaBusqueda(texto);
     setBuscando(true);
     setResultado(null);
     setDestacadoId(undefined);
@@ -287,7 +335,7 @@ export default function Home() {
                     onChange={(e) => setAuto(e.target.checked)}
                     className="accent-sky-600"
                   />
-                  Auto 30 s
+                  Tiempo real
                 </label>
               </div>
               <p className="mt-2.5 text-xs text-slate-400">
