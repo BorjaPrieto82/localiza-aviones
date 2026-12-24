@@ -1,0 +1,176 @@
+"use client";
+
+import L from "leaflet";
+import { useEffect } from "react";
+import {
+  Circle,
+  MapContainer,
+  Marker,
+  Popup,
+  TileLayer,
+  useMap,
+  useMapEvents,
+} from "react-leaflet";
+import type { Avion } from "@/lib/adsb/types";
+
+export type Punto = { lat: number; lon: number };
+
+const DEFECTO: Punto = { lat: 43.3619, lon: -5.8494 }; // Oviedo
+
+// Avión visto desde arriba, apuntando al norte; se rota según el rumbo.
+function iconoAvion(rumbo: number | null, color: string, destacado: boolean) {
+  const size = destacado ? 34 : 26;
+  const rot = rumbo ?? 0;
+  const plane = `<path d="M12 2 L13.3 9 L22 14 L22 16 L13.3 13.4 L13.1 19 L16 21 L16 22 L12 20.8 L8 22 L8 21 L10.9 19 L10.7 13.4 L2 16 L2 14 L10.7 9 Z" fill="${color}" stroke="white" stroke-width="1.1" stroke-linejoin="round"/>`;
+  // Si no hay rumbo (en tierra o sin dato), un punto en vez de flecha.
+  const inner =
+    rumbo === null
+      ? `<circle cx="12" cy="12" r="5" fill="${color}" stroke="white" stroke-width="1.5"/>`
+      : `<g transform="rotate(${rot} 12 12)">${plane}</g>`;
+  return L.divIcon({
+    className: "",
+    html: `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))">${inner}</svg>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -size / 2],
+  });
+}
+
+const iconoCentro = L.divIcon({
+  className: "",
+  html: `<div style="width:16px;height:16px;border-radius:50%;background:#0f172a;border:3px solid white;box-shadow:0 0 0 2px #0f172a"></div>`,
+  iconSize: [16, 16],
+  iconAnchor: [8, 8],
+});
+
+function fmtAlt(a: Avion): string {
+  if (a.enTierra) return "En tierra";
+  if (a.altitudFt === null) return "Altitud —";
+  return `${a.altitudFt.toLocaleString("es-ES")} ft`;
+}
+
+function AjustarVista({
+  centro,
+  radioNm,
+  aviones,
+  destacadoId,
+}: {
+  centro: Punto | null;
+  radioNm: number;
+  aviones: Avion[];
+  destacadoId?: string;
+}) {
+  const map = useMap();
+  useEffect(() => {
+    const dest = destacadoId
+      ? aviones.find((a) => a.id === destacadoId)
+      : undefined;
+    if (dest) {
+      map.setView([dest.lat, dest.lon], 9);
+    } else if (centro) {
+      const bounds = L.latLng(centro.lat, centro.lon).toBounds(
+        radioNm * 1852 * 2,
+      );
+      map.fitBounds(bounds.pad(0.05));
+    } else if (aviones.length > 0) {
+      const pts = aviones.map((a) => [a.lat, a.lon] as [number, number]);
+      map.fitBounds(L.latLngBounds(pts).pad(0.2));
+    }
+    const t = setTimeout(() => {
+      try {
+        map.invalidateSize();
+      } catch {
+        // el mapa pudo desmontarse (StrictMode en dev)
+      }
+    }, 100);
+    return () => clearTimeout(t);
+    // Re-encuadra al cambiar centro/radio/destacado, no al refrescar aviones.
+  }, [centro, radioNm, destacadoId, map]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
+function ClicMapa({ onPick }: { onPick?: (p: Punto) => void }) {
+  useMapEvents({
+    click(e) {
+      onPick?.({ lat: e.latlng.lat, lon: e.latlng.lng });
+    },
+  });
+  return null;
+}
+
+export function MapaAviones({
+  aviones,
+  centro = null,
+  radioNm = 100,
+  destacadoId,
+  mostrarRadio = true,
+  onPick,
+}: {
+  aviones: Avion[];
+  centro?: Punto | null;
+  radioNm?: number;
+  destacadoId?: string;
+  mostrarRadio?: boolean;
+  onPick?: (p: Punto) => void;
+}) {
+  return (
+    <MapContainer
+      center={[centro?.lat ?? DEFECTO.lat, centro?.lon ?? DEFECTO.lon]}
+      zoom={8}
+      className="absolute inset-0 h-full w-full"
+    >
+      <TileLayer
+        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+      />
+      {centro && (
+        <>
+          {mostrarRadio && (
+            <Circle
+              center={[centro.lat, centro.lon]}
+              radius={radioNm * 1852}
+              pathOptions={{ color: "#0ea5e9", weight: 1, fillOpacity: 0.05 }}
+            />
+          )}
+          <Marker position={[centro.lat, centro.lon]} icon={iconoCentro}>
+            <Popup>Tu punto</Popup>
+          </Marker>
+        </>
+      )}
+      {aviones.map((a) => {
+        const destacado = a.id === destacadoId;
+        const color = destacado ? "#f59e0b" : a.enTierra ? "#64748b" : "#0284c7";
+        return (
+          <Marker
+            key={a.id}
+            position={[a.lat, a.lon]}
+            icon={iconoAvion(a.rumbo, color, destacado)}
+            zIndexOffset={destacado ? 1000 : 0}
+          >
+            <Popup>
+              <strong>{a.callsign}</strong>
+              {a.modelo ? ` · ${a.modelo}` : ""}
+              <br />
+              {fmtAlt(a)}
+              {a.velocidadKt !== null ? ` · ${a.velocidadKt} kt` : ""}
+              {a.rumbo !== null ? ` · rumbo ${a.rumbo}°` : ""}
+              {a.matricula ? (
+                <>
+                  <br />
+                  {a.matricula}
+                </>
+              ) : null}
+            </Popup>
+          </Marker>
+        );
+      })}
+      <ClicMapa onPick={onPick} />
+      <AjustarVista
+        centro={centro}
+        radioNm={radioNm}
+        aviones={aviones}
+        destacadoId={destacadoId}
+      />
+    </MapContainer>
+  );
+}
