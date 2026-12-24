@@ -129,18 +129,15 @@ describe("cargarRutaFiable", () => {
 });
 
 describe("cargarTraza", () => {
-  it("devuelve el recorrido del vuelo en curso tras el último hueco largo", async () => {
-    const trace = [
-      [0, 28.4, -16.2],
-      [600, 40, -9],
-      [1200, 52, 1],
-      [1200 + 6000, 52, 1],
-      [1200 + 6600, 48, -2],
-      [1200 + 7200, 40, -8],
+  it("devuelve el recorrido del vuelo en curso (path de OpenSky)", async () => {
+    const path = [
+      [0, 52, 1, 0, 200, true],
+      [600, 48, -2, 20000, 210, false],
+      [1200, 40, -8, 37000, 205, false],
     ];
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ trace }),
+      json: async () => ({ path }),
     });
     const linea = await cargarTraza({
       hex: "4082cc",

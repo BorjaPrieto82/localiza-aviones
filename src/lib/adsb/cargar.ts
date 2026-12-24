@@ -3,7 +3,7 @@ import type { LatLon } from "./geo";
 import { parsearHexAeropuerto, parsearHexRuta } from "./hexdb";
 import { normalizarLista } from "./normalize";
 import { parsearAvion, parsearRuta } from "./ruta";
-import { parsearTraza, tramoActual } from "./traza";
+import { parsearTraza, simplificarTraza } from "./traza";
 import {
   type PosAvion,
   type RutaElegida,
@@ -151,7 +151,7 @@ export async function cargarTraza(opts: {
   const json = await pedirJson(urlTraza(base, opts.hex), {
     fetchImpl: opts.fetchImpl,
   });
-  return tramoActual(parsearTraza(json));
+  return simplificarTraza(parsearTraza(json));
 }
 
 /** Modelo, dueño y foto del avión por matrícula o hex (null si no se conoce). */

@@ -20,7 +20,9 @@ header('Content-Type: application/json; charset=utf-8');
 $LIVE = 'https://api.adsb.lol/v2/';
 $DB = 'https://api.adsbdb.com/v0/';
 $HEX = 'https://hexdb.io/api/v1/';
-$TRACE = 'https://adsb.lol/data/traces/';
+// Traza real del vuelo en curso. adsb.lol/data bloquea las IP de hosting
+// (403), así que usamos OpenSky, que devuelve el trayecto desde el despegue.
+$TRACE = 'https://opensky-network.org/api/tracks/all?time=0&icao24=';
 $url = null;
 $ttl = 15; // posiciones en vivo: caché corta
 
@@ -55,7 +57,7 @@ if (isset($_GET['lat'], $_GET['lon'], $_GET['dist'])) {
 } elseif (isset($_GET['trace'])) {
     $hx = strtolower(preg_replace('/[^a-f0-9]/', '', $_GET['trace']));
     if (strlen($hx) >= 6) {
-        $url = $TRACE . substr($hx, -2) . '/trace_full_' . $hx . '.json';
+        $url = $TRACE . $hx;
         $ttl = 30; // la traza crece con el vuelo: caché corta
     }
 }
